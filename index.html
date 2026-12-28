@@ -120,9 +120,9 @@ footer{color:var(--muted);font-size:12.5px;margin:28px 2px 0;text-align:center}
     <div><strong>PD</strong><small>Video preview &amp; save</small></div>
   </header>
 
-  <h1>Link daalo, video yahin dekho.</h1>
-  <p class="sub">Preview isi app ke andar chalega — kahin aur nahi jana padega.
-  Direct MP4 / WebM file ka link ho to video yahin se seedha phone mein save hoga.</p>
+  <h1>Paste a link, watch it here.</h1>
+  <p class="sub">The preview plays inside this app — you do not need to go anywhere else.
+  With a direct MP4 / WebM file link, the video saves straight to your phone from here.</p>
 
   <ul class="chips" aria-label="Supported links">
     <li>Pinterest</li><li>YouTube</li><li>Instagram</li><li>Facebook</li><li>X / Twitter</li><li>MP4 · WebM</li>
@@ -131,15 +131,15 @@ footer{color:var(--muted);font-size:12.5px;margin:28px 2px 0;text-align:center}
   <form id="form" class="card">
     <label for="url">Video link</label>
     <div class="field">
-      <input id="url" type="url" inputmode="url" placeholder="https://… video ka link yahan paste karo"
+      <input id="url" type="url" inputmode="url" placeholder="https://… paste your video link here"
         autocomplete="off" autocapitalize="off" spellcheck="false" required>
-      <button type="button" class="icon-btn" id="clear" aria-label="Link saaf karo" hidden>×</button>
+      <button type="button" class="icon-btn" id="clear" aria-label="Clear link" hidden>×</button>
       <button type="button" class="icon-btn" id="paste">Paste</button>
     </div>
     <p class="detect" id="detect" aria-live="polite"></p>
     <button class="big-btn" id="go" type="submit">
       <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
-      Video dikhao
+      Show video
     </button>
   </form>
 
@@ -149,31 +149,30 @@ footer{color:var(--muted);font-size:12.5px;margin:28px 2px 0;text-align:center}
     <ul class="meta" id="meta" hidden></ul>
 
     <div class="quality" id="quality" hidden>
-      <p>Quality choose karo</p>
+      <p>Choose quality</p>
       <div class="option"><b id="quality-name">Original</b><span id="quality-detail"></span></div>
     </div>
 
     <div class="progress" id="progress" hidden><i id="progress-bar"></i></div>
     <button class="big-btn" id="download" hidden>
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13A1.5 1.5 0 0 0 20 19.5V17"/></svg>
-      <span id="download-label">Download karo</span>
+      <span id="download-label">Download</span>
     </button>
     <button class="secondary-btn" id="share" hidden>Share / Save to device</button>
 
     <div class="honest" id="honest" hidden></div>
     <p class="status" id="status"></p>
-    <a class="open-original" id="open-original" target="_blank" rel="noopener noreferrer" hidden>Original post kholo ↗</a>
+    <a class="open-original" id="open-original" target="_blank" rel="noopener noreferrer" hidden>Open original post ↗</a>
   </section>
 
   <section class="recent" id="recent" hidden>
-    <div class="recent-head"><h2>Recent links</h2><button type="button" id="clear-history">History saaf karo</button></div>
+    <div class="recent-head"><h2>Recent links</h2><button type="button" id="clear-history">Clear history</button></div>
     <ul id="recent-list"></ul>
   </section>
 
-  <button class="secondary-btn" id="install" hidden>PD ko home screen par lagao</button>
+  <button class="secondary-btn" id="install" hidden>Add PD to home screen</button>
 
-  <footer>Sirf wahi video save karo jo tumhara apna hai ya jise download karne ki permission hai.
-  Koi login nahi chahiye.</footer>
+  <footer>Only save videos you own or have permission to download. No login required.</footer>
 </div>
 <script type="module" src="./app.mjs"></script>
 </body>

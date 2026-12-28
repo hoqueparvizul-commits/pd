@@ -3,15 +3,15 @@
 
 const PLATFORM_NOTES = {
   YouTube:
-    'YouTube apne videos ko dusri apps se download karne nahi deta, isliye yahan sirf preview chalega. Offline dekhna hai to YouTube app mein apne account ka official Download option use karo. Tumhara apna video hai to uski direct MP4/WebM file ka link yahan daalo — phir yahin se save hoga.',
+    'YouTube does not allow other apps to download its videos, so only the preview plays here. For offline viewing, use the official Download option in the YouTube app with your account. If it is your own video, paste its direct MP4/WebM file link here and it will save from this app.',
   Pinterest:
-    'Pinterest Pin ka video yahan preview hoga, lekin Pinterest dusri apps ko Pin ki file download karne nahi deta. Pin par creator ne download allow kiya hai to woh option Pinterest ke andar milega. Apna video hai to direct MP4/WebM link daalo, phir yahin se save hoga.',
+    'The Pin video previews here, but Pinterest does not allow other apps to download the Pin file. If the creator enabled downloads, that option appears inside Pinterest. If it is your own video, paste a direct MP4/WebM link and it will save from this app.',
   Instagram:
-    'Instagram reel/post yahan preview hoga, lekin Instagram dusri apps ko uski file download karne nahi deta. Apna video hai to direct MP4/WebM link daalo, phir yahin se save hoga.',
+    'The Instagram reel or post previews here, but Instagram does not allow other apps to download its file. If it is your own video, paste a direct MP4/WebM link and it will save from this app.',
   Facebook:
-    'Facebook video yahan preview hoga (sirf public videos), lekin Facebook dusri apps ko uski file download karne nahi deta. Apna video hai to direct MP4/WebM link daalo, phir yahin se save hoga.',
+    'The Facebook video previews here (public videos only), but Facebook does not allow other apps to download its file. If it is your own video, paste a direct MP4/WebM link and it will save from this app.',
   'X / Twitter':
-    'X post yahan preview hoga, lekin X dusri apps ko post ki video file download karne nahi deta. Apna video hai to direct MP4/WebM link daalo, phir yahin se save hoga.',
+    'The X post previews here, but X does not allow other apps to download the post video file. If it is your own video, paste a direct MP4/WebM link and it will save from this app.',
 };
 
 export function classify(raw) {
@@ -19,10 +19,10 @@ export function classify(raw) {
   try {
     u = new URL(String(raw).trim());
   } catch {
-    throw Error('Poora video link paste karo, https:// ke saath.');
+    throw Error('Paste the complete video link, starting with https://.');
   }
   if (u.protocol !== 'https:' || u.username || u.password || u.port) {
-    throw Error('Sirf normal https:// link chalega, bina password/port ke.');
+    throw Error('Use a regular https:// link without a password or port.');
   }
   const h = u.hostname.toLowerCase().replace(/^www\./, '');
   const path = u.pathname;
@@ -40,7 +40,7 @@ export function classify(raw) {
         embedClass: 'ratio-16x9',
       };
     }
-    throw Error('Ye YouTube link kisi ek video ka nahi lag raha. Video khol kar uska link copy karo.');
+    throw Error('This YouTube link does not point to a single video. Open the video and copy its link.');
   }
 
   // Pinterest
@@ -49,7 +49,7 @@ export function classify(raw) {
     if (/^\/[A-Za-z0-9_-]+\/?$/.test(path)) {
       return { kind: 'shortlink', platform: 'Pinterest', url: u.href };
     }
-    throw Error('Ye Pinterest short link sahi nahi lag raha.');
+    throw Error('This Pinterest short link does not look valid.');
   }
   if (pinHosts.includes(h)) {
     const id = path.match(/^\/pin\/(\d+)\/?$/)?.[1];
@@ -60,7 +60,7 @@ export function classify(raw) {
         embedClass: 'tall',
       };
     }
-    throw Error('Pinterest par Pin kholo aur usi Pin ka link copy karo (pinterest.com/pin/…).');
+    throw Error('Open the Pin on Pinterest and copy that Pin link (pinterest.com/pin/…).');
   }
 
   // Instagram
@@ -74,7 +74,7 @@ export function classify(raw) {
         embedClass: 'tall',
       };
     }
-    throw Error('Instagram par reel/post kholo aur usi ka link copy karo.');
+    throw Error('Open the reel or post on Instagram and copy its link.');
   }
 
   // Facebook
@@ -89,7 +89,7 @@ export function classify(raw) {
         embedClass: 'ratio-16x9',
       };
     }
-    throw Error('Facebook par video kholo aur usi video ka link copy karo.');
+    throw Error('Open the video on Facebook and copy its link.');
   }
 
   // X / Twitter
@@ -103,20 +103,20 @@ export function classify(raw) {
         embedClass: 'tall',
       };
     }
-    throw Error('X par woh post kholo jisme video hai, phir usi post ka link copy karo.');
+    throw Error('Open the X post containing the video, then copy that post link.');
   }
 
   // Direct authorized video file
   if (/\.(mp4|webm)$/i.test(path)) {
     if (/^(localhost|\d{1,3}(\.\d{1,3}){3}|\[)/.test(h) || h.endsWith('.local') || !h.includes('.')) {
-      throw Error('Ye link kisi public video file ka nahi lag raha.');
+      throw Error('This link does not point to a public video file.');
     }
     const ext = path.toLowerCase().endsWith('.webm') ? 'webm' : 'mp4';
     const name = decodeURIComponent(path.split('/').pop() || `pd-video.${ext}`);
     return { kind: 'video', platform: 'Direct file', url: u.href, ext, name };
   }
 
-  throw Error('Ye link pehchana nahi gaya. Pinterest, YouTube, Instagram, Facebook, X ya direct MP4/WebM link daalo.');
+  throw Error('This link was not recognized. Paste a Pinterest, YouTube, Instagram, Facebook, X, or direct MP4/WebM link.');
 }
 
 export function formatBytes(n) {
@@ -150,17 +150,17 @@ export async function fetchVideoFile(source, { signal, onProgress, fetcher = fet
   try {
     r = await fetcher(source.url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
   } catch {
-    throw Error('File server ne browser ko video nahi diya. Preview chal sakta hai, lekin yahan se direct save nahi hoga.');
+    throw Error('The file server did not give the video to the browser. The preview may play, but direct saving from here is not possible.');
   }
-  if (!r.ok) throw Error(`Video server ne file nahi di (error ${r.status}). Link phir se check karo.`);
+  if (!r.ok) throw Error(`The video server did not return the file (error ${r.status}). Please check the link again.`);
   const type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   if (!['video/mp4', 'video/webm', 'application/octet-stream', ''].includes(type)) {
-    throw Error('Ye link video file nahi hai — ye koi web page lag raha hai.');
+    throw Error('This link is not a video file — it looks like a web page.');
   }
   const total = Number(r.headers.get('content-length') || 0);
-  if (total > MAX_BYTES) throw Error(`Video bahut bada hai (${formatBytes(total)}). Browser mein 150 MB tak hi save hoga.`);
+  if (total > MAX_BYTES) throw Error(`The video is too large (${formatBytes(total)}). The browser can save up to 150 MB.`);
   const reader = r.body?.getReader();
-  if (!reader) throw Error('Video file mili nahi. Dobara try karo.');
+  if (!reader) throw Error('The video file was not found. Please try again.');
   let size = 0;
   const chunks = [];
   try {
@@ -168,14 +168,14 @@ export async function fetchVideoFile(source, { signal, onProgress, fetcher = fet
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_BYTES) { await reader.cancel(); throw Error('Video 150 MB se bada hai, browser mein save nahi hoga.'); }
+      if (size > MAX_BYTES) { await reader.cancel(); throw Error('The video is larger than 150 MB and cannot be saved in the browser.'); }
       chunks.push(value);
       onProgress?.(size, total);
     }
   } finally {
     reader.releaseLock();
   }
-  if (!size) throw Error('Video file khaali mili. Link check karo.');
+  if (!size) throw Error('The video file is empty. Please check the link.');
   return new Blob(chunks, { type: source.ext === 'mp4' ? 'video/mp4' : 'video/webm' });
 }
 
@@ -216,11 +216,11 @@ if (typeof document !== 'undefined') {
     try {
       const c = classify(v);
       detect.textContent = c.kind === 'video'
-        ? '✓ Direct video file pehchani gayi — download yahin se hoga'
-        : `✓ ${c.platform} link pehchana gaya`;
+        ? '✓ Direct video file recognized — it can download from here'
+        : `✓ ${c.platform} link recognized`;
       detect.className = 'detect';
     } catch {
-      detect.textContent = 'Ye link abhi pehchana nahi gaya — poora link paste karo';
+      detect.textContent = 'This link is not recognized yet — paste the complete link';
       detect.className = 'detect bad';
     }
   }
@@ -252,7 +252,7 @@ if (typeof document !== 'undefined') {
 
   function showEmbed(c) {
     badge.textContent = c.platform;
-    title.textContent = 'Video yahin chalega';
+    title.textContent = 'Watch the video here';
     box.className = `embed-box ${c.embedClass}`;
     const iframe = document.createElement('iframe');
     iframe.src = c.embedUrl;
@@ -267,11 +267,11 @@ if (typeof document !== 'undefined') {
     const seq = sequence;
     setTimeout(() => {
       if (seq === sequence && !loaded) {
-        setStatus('Preview load nahi ho raha. Post private/deleted ho sakta hai, ya platform ne is post ka embed band kiya hai.', 'err');
+        setStatus('The preview is not loading. The post may be private or deleted, or the platform may have disabled embedding for it.', 'err');
       }
     }, 12000);
     honest.innerHTML = '';
-    const b = document.createElement('b'); b.textContent = 'Download ke baare mein sach baat';
+    const b = document.createElement('b'); b.textContent = 'The truth about downloading';
     honest.append(b, document.createTextNode(PLATFORM_NOTES[c.platform] || ''));
     honest.hidden = false;
     openOriginal.href = c.url;
@@ -281,24 +281,24 @@ if (typeof document !== 'undefined') {
 
   function showShortlink(c) {
     badge.textContent = c.platform;
-    title.textContent = 'Short link hai';
+    title.textContent = 'Short link';
     box.className = 'embed-box';
     box.innerHTML = '';
     honest.innerHTML = '';
-    const b = document.createElement('b'); b.textContent = 'Is short link ka preview yahan nahi ban sakta';
+    const b = document.createElement('b'); b.textContent = 'This short link cannot preview here';
     honest.append(b, document.createTextNode(
-      'pin.it wala chhota link Pin ka number chhupa deta hai, isliye preview yahan nahi khul sakta. ' +
-      'Pinterest mein Pin kholo, phir pinterest.com/pin/… wala poora link copy karke yahan daalo — preview yahin chalega.'));
+      'A pin.it short link hides the Pin ID, so the preview cannot open here. ' +
+      'Open the Pin on Pinterest, copy the full pinterest.com/pin/… link, and paste it here — the preview will play in this app.'));
     honest.hidden = false;
     openOriginal.href = c.url;
-    openOriginal.textContent = 'Pin Pinterest mein kholo ↗';
+    openOriginal.textContent = 'Open Pin on Pinterest ↗';
     openOriginal.hidden = false;
     result.hidden = false;
   }
 
   function showDirect(c) {
     badge.textContent = 'Direct file';
-    title.textContent = 'Video mil gaya';
+    title.textContent = 'Video found';
     box.className = 'embed-box';
     const video = document.createElement('video');
     video.controls = true;
@@ -308,9 +308,9 @@ if (typeof document !== 'undefined') {
     box.append(video);
     quality.hidden = false;
     $('quality-name').textContent = 'Original quality';
-    $('quality-detail').textContent = 'file jaisi hai waisi hi save hogi';
+    $('quality-detail').textContent = 'saved exactly as the original file';
     downloadBtn.hidden = false;
-    $('download-label').textContent = 'Download karo — phone mein save hoga';
+    $('download-label').textContent = 'Download — saves to your phone';
     video.addEventListener('loadedmetadata', () => {
       const items = [];
       if (video.videoWidth) items.push(`${video.videoWidth}×${video.videoHeight}`);
@@ -322,13 +322,13 @@ if (typeof document !== 'undefined') {
       $('quality-name').textContent = qualityLabel(video.videoWidth, video.videoHeight);
     });
     video.addEventListener('error', () => {
-      setStatus('Preview nahi chal raha — file ka format ya server rok raha ho sakta hai. Download try karke dekho.', 'err');
+      setStatus('The preview is not playing — the file format or server may be blocking it. Try downloading instead.', 'err');
     });
     // Size check in background (only works if the server allows it).
     fetch(c.url, { method: 'HEAD', credentials: 'omit', referrerPolicy: 'no-referrer' })
       .then((r) => {
         const len = Number(r.headers.get('content-length') || 0);
-        if (len) $('quality-detail').textContent = `size lagbhag ${formatBytes(len)}`;
+        if (len) $('quality-detail').textContent = `about ${formatBytes(len)}`;
       })
       .catch(() => { /* size unknown until download */ });
     result.hidden = false;
@@ -346,11 +346,11 @@ if (typeof document !== 'undefined') {
         onProgress: (done, total) => {
           progressBar.style.width = total ? `${Math.round((done / total) * 100)}%` : '40%';
           setStatus(total
-            ? `Download ho raha hai… ${formatBytes(done)} / ${formatBytes(total)}`
-            : `Download ho raha hai… ${formatBytes(done)}`);
+            ? `Downloading… ${formatBytes(done)} / ${formatBytes(total)}`
+            : `Downloading… ${formatBytes(done)}`);
         },
       });
-      if (seq !== sequence) throw Error('Link badal gaya, dobara try karo.');
+      if (seq !== sequence) throw Error('The link changed. Please try again.');
       blob = b;
       progressBar.style.width = '100%';
       return b;
@@ -373,11 +373,11 @@ if (typeof document !== 'undefined') {
       document.body.append(a);
       a.click();
       a.remove();
-      setStatus(`Ho gaya ✓ ${formatBytes(b.size)} ki file save ho gayi. Downloads / Gallery mein check karo. iPhone par Files app mein milegi, ya neeche Share se Save Video karo.`, 'ok');
+      setStatus(`Done ✓ Saved a ${formatBytes(b.size)} file. Check Downloads or Gallery. On iPhone, look in the Files app, or use Share below to Save Video.`, 'ok');
       const file = new File([b], current.name || `pd-video.${current.ext}`, { type: b.type });
       shareBtn.hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
     } catch (err) {
-      setStatus(err.message || 'Download nahi ho paya. Dobara try karo.', 'err');
+      setStatus(err.message || 'The download did not finish. Please try again.', 'err');
     } finally {
       downloadBtn.disabled = false;
     }
@@ -421,7 +421,7 @@ if (typeof document !== 'undefined') {
       if (input.value.trim()) $('form').requestSubmit();
     } catch {
       input.focus();
-      detect.textContent = 'Box mein der tak dabao, phir Paste choose karo.';
+      detect.textContent = 'Touch and hold inside the box, then choose Paste.';
       detect.className = 'detect bad';
     }
   });
