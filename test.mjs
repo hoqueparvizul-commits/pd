@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {classify,fetchVideo} from './app.mjs';
+assert.equal(classify('https://pin.it/AbC56').kind,'pin');
+assert.equal(classify('https://in.pinterest.com/pin/123/?utm=foo').url,'https://www.pinterest.com/pin/123/');
+assert.equal(classify('https://media.example.com/clip.mp4').kind,'video');
+for(const x of ['javascript:alert(1)','http://pin.it/abc','https://pin.it.evil.test/abc','https://127.0.0.1/file.mp4','https://example.com/no-video','https://a:b@www.pinterest.com/pin/123/'])assert.throws(()=>classify(x));
+assert.equal(classify('https://youtu.be/A1b2C3d4E5F').platform,'YouTube');
+assert.equal(classify('https://www.instagram.com/reel/Example_1/').platform,'Instagram');
+assert.equal(classify('https://www.facebook.com/reel/1234567').platform,'Facebook');
+let data=new Uint8Array([0,0,0,24,102,116,121,112]);let source=classify('https://media.example.com/clip.mp4');let b=await fetchVideo(source,null,async()=>new Response(data,{headers:{'content-type':'video/mp4'}}));assert.equal(b.size,data.length);assert.deepEqual(new Uint8Array(await b.arrayBuffer()),data);
+await assert.rejects(fetchVideo(source,null,async()=>new Response('denied',{status:403})));
+await assert.rejects(fetchVideo(source,null,async()=>new Response('<html>not a video</html>',{headers:{'content-type':'text/html'}})));
+console.log('PASS URL routing, direct-byte download, blocked/invalid responses');
