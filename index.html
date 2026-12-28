@@ -1,3 +1,180 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PD | Video downloader</title><meta name="theme-color" content="#101827"><meta name="description" content="Save authorized video files and open official social video download options."><style>
-:root{color-scheme:dark;--bg:#0b1019;--surface:#131d2c;--muted:#a8b8cd;--blue:#77b8ff;--accent:#327afa;--ink:#f1f5fc}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 55% 0,#22394e 0,transparent 55%),var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif;min-height:100dvh}button,input,a{font:inherit}header{max-width:720px;margin:auto;display:flex;align-items:center;gap:12px;padding:26px 24px}.logo{display:grid;place-items:center;width:43px;height:43px;background:#306bf0;border-radius:15px;color:white;box-shadow:0 10px 24px #327afa35}header strong{font-size:21px;letter-spacing:-.4px}header small{display:block;font-size:12px;color:var(--muted)}main{max-width:580px;margin:0 auto;padding:35px 22px 45px}h1{font-size:clamp(28px,6vw,42px);line-height:1.12;letter-spacing:-1.5px;margin:0 0 10px}p{color:var(--muted);margin:8px 0 20px}.panel{padding:20px;border:1px solid #ffffff16;background:linear-gradient(150deg,#26354be8,#132032eb);border-radius:26px;box-shadow:0 20px 80px #0005}label{display:block;font-size:14px;margin-bottom:8px;color:#d4e5fb}.field{display:flex;background:#0c1522;border:1px solid #ffffff20;border-radius:15px;overflow:hidden;align-items:center}input{min-width:0;width:100%;border:0;background:none;padding:15px 12px;color:var(--ink);outline:none}input:focus-visible,.field:focus-within{outline:2px solid var(--blue);outline-offset:2px}.ghost{background:transparent;color:var(--blue);border:none;padding:13px 12px;cursor:pointer;flex-shrink:0;font-size:14px}button,.primary,.secondary{min-height:46px;border-radius:13px;font-weight:650;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}button:disabled{opacity:.55;cursor:progress}.primary{border:0;background:var(--accent);color:white;width:100%;margin-top:13px;padding:13px 15px}.secondary{border:1px solid #ffffff25;color:var(--ink);padding:11px 14px;background:#ffffff09;width:100%;margin-top:8px}.hint{font-size:13px;color:var(--muted);margin:12px 0 0}#result:not([hidden]){margin-top:18px;animation:rise .22s ease-out}#result h2{font-size:19px;margin:0 0 5px}#message{font-size:14px;color:var(--muted);margin:6px 0 12px}video{width:100%;max-height:290px;object-fit:contain;border-radius:14px;background:#070b11}footer{max-width:580px;margin:auto;padding:0 24px 24px;color:var(--muted);font-size:12px}footer a{color:var(--blue)}[hidden]{display:none!important}button:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:3px}@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}@media(prefers-reduced-motion:reduce){*{animation:none!important}}
-</style></head><body><header><span class="logo" aria-hidden="true"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></span><div><strong>PD</strong><small>Pinterest Downloader</small></div></header><main><h1>Save a video.</h1><p>Paste a link to find the available download option.</p><form id="form" class="panel"><label for="url">Video link</label><div class="field"><input id="url" type="url" placeholder="https://pin.it/…" autocomplete="off" autocapitalize="off" spellcheck="false" required><button type="button" class="ghost" id="paste">Paste</button></div><button class="primary" type="submit"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>Find video</button><div id="status" role="status" class="hint" aria-live="polite">Pinterest · Facebook · Instagram · YouTube · MP4 / WebM</div></form><section id="result" class="panel" hidden><h2 id="title"></h2><p id="message"></p><video id="video" controls playsinline preload="metadata" hidden></video><button class="primary" id="download" hidden>Download video</button><button class="secondary" id="share" hidden>Share / Save to device</button><a class="primary" id="open" target="_blank" rel="noopener noreferrer" hidden>Open in Pinterest</a><p id="details" class="hint"></p></section></main><footer>Save only videos you own or have permission to download. No login details required. <a href="https://help.pinterest.com/en/article/create-a-pin-from-an-image-or-video" target="_blank" rel="noopener noreferrer">Pinterest download settings</a></footer><script type="module" src="./app.mjs"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PD — Video preview &amp; save</title>
+<meta name="description" content="Paste a Pinterest, YouTube, Instagram, Facebook, X or direct MP4/WebM link. Preview stays inside the app; direct video files save straight to your phone.">
+<meta name="theme-color" content="#5b3df0">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="PD">
+<style>
+:root{
+  --bg:#f4f2fb; --card:#ffffff; --ink:#17132b; --muted:#6b6584;
+  --accent:#5b3df0; --accent-ink:#ffffff; --accent-soft:#efeaff;
+  --line:#e4def5; --ok:#137a4a; --warn-bg:#fff6e5; --warn-ink:#7a5200;
+  --err-bg:#ffeef0; --err-ink:#9c1c30; --radius:22px;
+  --shadow:0 18px 45px rgba(43,28,120,.10);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:radial-gradient(900px 420px at 50% -120px,#e3d9ff 0,var(--bg) 60%);
+  color:var(--ink); font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  min-height:100dvh; padding:0 16px calc(28px + env(safe-area-inset-bottom));
+}
+.wrap{max-width:640px;margin:0 auto}
+header{display:flex;align-items:center;gap:12px;padding:22px 2px 6px}
+.logo{width:46px;height:46px;border-radius:15px;background:linear-gradient(145deg,#7a5cff,#4a2bd6);
+  display:grid;place-items:center;color:#fff;box-shadow:0 10px 24px rgba(91,61,240,.35);flex:none}
+header strong{font-size:22px;letter-spacing:-.4px;display:block;line-height:1.1}
+header small{color:var(--muted);font-size:13px}
+h1{font-size:clamp(27px,7vw,38px);line-height:1.14;letter-spacing:-.8px;margin:18px 2px 8px}
+.sub{color:var(--muted);margin:0 2px 16px;font-size:15.5px}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin:0 2px 18px;padding:0;list-style:none}
+.chips li{font-size:12.5px;font-weight:600;color:#463a7d;background:#fff;border:1px solid var(--line);
+  padding:5px 11px;border-radius:999px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow);padding:18px}
+label{font-size:14px;font-weight:650;display:block;margin-bottom:8px}
+.field{display:flex;align-items:stretch;background:#faf9ff;border:1.5px solid var(--line);
+  border-radius:16px;overflow:hidden}
+.field:focus-within{border-color:var(--accent);outline:3px solid var(--accent-soft)}
+.field input{flex:1;min-width:0;border:0;background:none;padding:15px 6px 15px 15px;
+  font:inherit;color:var(--ink);outline:none}
+.field input::placeholder{color:#a49cc0}
+.icon-btn{border:0;background:none;color:var(--accent);font:inherit;font-weight:650;
+  padding:0 13px;cursor:pointer;flex:none;min-height:48px}
+.icon-btn:active{opacity:.6}
+#clear{color:var(--muted);font-size:20px;padding:0 11px}
+.detect{min-height:22px;font-size:13.5px;color:var(--ok);font-weight:600;margin:9px 2px 0}
+.detect.bad{color:var(--err-ink)}
+.big-btn{width:100%;margin-top:10px;border:0;border-radius:16px;background:var(--accent);
+  color:var(--accent-ink);font:inherit;font-weight:700;font-size:17px;padding:16px;
+  cursor:pointer;display:flex;align-items:center;justify-content:center;gap:9px;min-height:56px}
+.big-btn:active{transform:scale(.99)}
+.big-btn:disabled{opacity:.55;cursor:progress}
+.secondary-btn{width:100%;margin-top:10px;border:1.5px solid var(--line);border-radius:16px;
+  background:#fff;color:var(--ink);font:inherit;font-weight:650;padding:14px;cursor:pointer;min-height:52px}
+#result{margin-top:18px}
+#result[hidden]{display:none}
+.result-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.badge{font-size:12px;font-weight:750;letter-spacing:.4px;text-transform:uppercase;
+  background:var(--accent-soft);color:#463a7d;padding:5px 10px;border-radius:999px}
+.result-head h2{font-size:18px;margin:0;letter-spacing:-.3px}
+.embed-box{border-radius:16px;overflow:hidden;background:#0d0a1c;position:relative}
+.embed-box iframe{display:block;width:100%;border:0;background:#fff}
+.embed-box.ratio-16x9 iframe{aspect-ratio:16/9}
+.embed-box.tall iframe{height:min(620px,78dvh)}
+.embed-box video{display:block;width:100%;max-height:62dvh;background:#000}
+.note{font-size:13.5px;color:var(--muted);margin:12px 2px 0}
+.meta{display:flex;flex-wrap:wrap;gap:7px;margin:14px 0 0;padding:0;list-style:none}
+.meta li{font-size:13px;font-weight:600;background:#faf9ff;border:1px solid var(--line);
+  padding:6px 11px;border-radius:999px}
+.quality{margin-top:16px}
+.quality p{margin:0 0 8px;font-size:14px;font-weight:650}
+.quality .option{display:flex;justify-content:space-between;align-items:center;gap:10px;
+  border:1.5px solid var(--accent);background:var(--accent-soft);border-radius:14px;padding:13px 15px}
+.quality .option b{font-size:15px}
+.quality .option span{color:var(--muted);font-size:13px;text-align:right}
+.progress{height:8px;background:var(--accent-soft);border-radius:99px;overflow:hidden;margin-top:14px}
+.progress[hidden]{display:none}
+.progress i{display:block;height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .2s}
+.status{font-size:14px;margin:12px 2px 0;min-height:21px}
+.status.ok{color:var(--ok);font-weight:600}
+.status.err{color:var(--err-ink);font-weight:600}
+.honest{margin-top:14px;background:var(--warn-bg);color:var(--warn-ink);border-radius:14px;
+  padding:13px 15px;font-size:14px}
+.honest b{display:block;margin-bottom:3px}
+.open-original{display:inline-block;margin-top:12px;color:var(--accent);font-weight:650;
+  font-size:14px;text-decoration:none}
+.recent{margin-top:26px}
+.recent[hidden]{display:none}
+.recent-head{display:flex;justify-content:space-between;align-items:center;margin:0 2px 10px}
+.recent-head h2{font-size:16px;margin:0}
+.recent-head button{border:0;background:none;color:var(--accent);font:inherit;
+  font-size:13.5px;font-weight:650;cursor:pointer;padding:6px}
+.recent ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.recent li button{width:100%;text-align:left;background:#fff;border:1px solid var(--line);
+  border-radius:14px;padding:12px 15px;font:inherit;cursor:pointer;display:flex;gap:10px;align-items:center}
+.recent .plat{font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:.4px;
+  color:#463a7d;background:var(--accent-soft);padding:4px 8px;border-radius:99px;flex:none}
+.recent .url{font-size:13.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+footer{color:var(--muted);font-size:12.5px;margin:28px 2px 0;text-align:center}
+#install{margin-top:18px}
+#install[hidden]{display:none}
+:focus-visible{outline:3px solid #b7a6ff;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="logo" aria-hidden="true">
+      <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13A1.5 1.5 0 0 0 20 19.5V17"/></svg>
+    </span>
+    <div><strong>PD</strong><small>Video preview &amp; save</small></div>
+  </header>
+
+  <h1>Link daalo, video yahin dekho.</h1>
+  <p class="sub">Preview isi app ke andar chalega — kahin aur nahi jana padega.
+  Direct MP4 / WebM file ka link ho to video yahin se seedha phone mein save hoga.</p>
+
+  <ul class="chips" aria-label="Supported links">
+    <li>Pinterest</li><li>YouTube</li><li>Instagram</li><li>Facebook</li><li>X / Twitter</li><li>MP4 · WebM</li>
+  </ul>
+
+  <form id="form" class="card">
+    <label for="url">Video link</label>
+    <div class="field">
+      <input id="url" type="url" inputmode="url" placeholder="https://… video ka link yahan paste karo"
+        autocomplete="off" autocapitalize="off" spellcheck="false" required>
+      <button type="button" class="icon-btn" id="clear" aria-label="Link saaf karo" hidden>×</button>
+      <button type="button" class="icon-btn" id="paste">Paste</button>
+    </div>
+    <p class="detect" id="detect" aria-live="polite"></p>
+    <button class="big-btn" id="go" type="submit">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+      Video dikhao
+    </button>
+  </form>
+
+  <section id="result" class="card" hidden aria-live="polite">
+    <div class="result-head"><span class="badge" id="badge"></span><h2 id="title"></h2></div>
+    <div class="embed-box" id="embed-box"></div>
+    <ul class="meta" id="meta" hidden></ul>
+
+    <div class="quality" id="quality" hidden>
+      <p>Quality choose karo</p>
+      <div class="option"><b id="quality-name">Original</b><span id="quality-detail"></span></div>
+    </div>
+
+    <div class="progress" id="progress" hidden><i id="progress-bar"></i></div>
+    <button class="big-btn" id="download" hidden>
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13A1.5 1.5 0 0 0 20 19.5V17"/></svg>
+      <span id="download-label">Download karo</span>
+    </button>
+    <button class="secondary-btn" id="share" hidden>Share / Save to device</button>
+
+    <div class="honest" id="honest" hidden></div>
+    <p class="status" id="status"></p>
+    <a class="open-original" id="open-original" target="_blank" rel="noopener noreferrer" hidden>Original post kholo ↗</a>
+  </section>
+
+  <section class="recent" id="recent" hidden>
+    <div class="recent-head"><h2>Recent links</h2><button type="button" id="clear-history">History saaf karo</button></div>
+    <ul id="recent-list"></ul>
+  </section>
+
+  <button class="secondary-btn" id="install" hidden>PD ko home screen par lagao</button>
+
+  <footer>Sirf wahi video save karo jo tumhara apna hai ya jise download karne ki permission hai.
+  Koi login nahi chahiye.</footer>
+</div>
+<script type="module" src="./app.mjs"></script>
+</body>
+</html>
