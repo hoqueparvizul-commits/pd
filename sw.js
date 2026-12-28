@@ -1,5 +1,5 @@
 // PD service worker — caches only the app shell, never videos or embeds.
-const CACHE = 'pd-shell-v3';
+const CACHE = 'pd-shell-v5';
 const SHELL = ['./', './index.html', './app.mjs', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (e) => {

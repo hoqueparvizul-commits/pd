@@ -1,4 +1,6 @@
-// PD v2 preview — in-app official previews + real direct-file download.
+// PD v4 preview — symbol-first, auto-preview on paste, official previews
+// + real direct-file download,
+// share-target intake and batch queue.
 // No scraping, no third-party downloader APIs, no login, no API keys.
 
 const PLATFORM_NOTES = {
@@ -138,9 +140,72 @@ export function formatDuration(sec) {
 export function qualityLabel(width, height) {
   if (!width || !height) return 'Original quality';
   const p = Math.min(width, height);
-  const tag = p >= 2160 ? '4K' : p >= 1440 ? '1440p' : p >= 1080 ? '1080p Full HD'
-    : p >= 720 ? '720p HD' : p >= 480 ? '480p' : p >= 360 ? '360p' : `${p}p`;
+  // Label the actual smaller dimension (540 for 960×540), never a lower tier.
+  const tag = p >= 2160 ? '4K' : p === 1080 ? '1080p Full HD'
+    : p === 720 ? '720p HD' : `${p}p`;
   return `Original · ${tag} (${width}×${height})`;
+}
+
+/* ---------------- Share intake and batch (pure, testable) ---------------- */
+
+export function extractFirstUrl(text) {
+  const m = String(text || '').match(/https:\/\/[^\s<>"']+/i);
+  if (!m) return null;
+  // Shared text often wraps the link in punctuation: "(https://…)", "see https://…."
+  return m[0].replace(/[)\]}>,.;!?]+$/, '');
+}
+
+export function sharedLinkFromParams(params) {
+  const get = (k) => (typeof params?.get === 'function' ? params.get(k) : params?.[k]) || '';
+  // Android share targets put the link in url, text, or sometimes title.
+  for (const key of ['url', 'text', 'title']) {
+    const found = extractFirstUrl(get(key));
+    if (found) return found;
+  }
+  return null;
+}
+
+export const BATCH_LIMIT = 20;
+
+export function parseBatch(text, limit = BATCH_LIMIT) {
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const items = lines.slice(0, limit).map((raw) => {
+    const input = extractFirstUrl(raw) || raw;
+    try {
+      const classified = classify(input);
+      return { input, ok: true, kind: classified.kind, platform: classified.platform, classified, error: '' };
+    } catch (err) {
+      return { input, ok: false, kind: 'invalid', platform: 'Invalid', classified: null, error: err.message };
+    }
+  });
+  return { items, total: lines.length, truncated: Math.max(0, lines.length - limit), limit };
+}
+
+export function createDownloadQueue(items) {
+  const entries = items
+    .filter((item) => item.ok && item.kind === 'video')
+    .map((item) => ({ item, state: 'waiting', detail: 'Waiting' }));
+  let cancelled = false;
+  return {
+    entries,
+    get cancelled() { return cancelled; },
+    cancel() {
+      cancelled = true;
+      for (const e of entries) {
+        if (e.state === 'waiting') { e.state = 'cancelled'; e.detail = 'Cancelled'; }
+      }
+    },
+    summary() {
+      const count = (s) => entries.filter((e) => e.state === s).length;
+      return {
+        total: entries.length,
+        done: count('done'),
+        failed: count('failed'),
+        cancelled: count('cancelled'),
+        remaining: count('waiting') + count('downloading'),
+      };
+    },
+  };
 }
 
 const MAX_BYTES = 150 * 1024 * 1024;
@@ -183,12 +248,13 @@ export async function fetchVideoFile(source, { signal, onProgress, fetcher = fet
 if (typeof document !== 'undefined') {
   const $ = (id) => document.getElementById(id);
   const input = $('url'), detect = $('detect'), result = $('result'), box = $('embed-box');
-  const badge = $('badge'), title = $('title'), meta = $('meta'), quality = $('quality');
+  const badge = $('badge'), meta = $('meta'), infoBtn = $('info-btn');
   const downloadBtn = $('download'), shareBtn = $('share'), honest = $('honest');
   const status = $('status'), openOriginal = $('open-original');
   const progress = $('progress'), progressBar = $('progress-bar');
   const RECENT_KEY = 'pd-recent-v2';
   let current = null, blob = null, blobUrl = null, controller = null, sequence = 0;
+  let batchItems = [], batchQueue = null, batchController = null, batchRunning = false;
 
   function setStatus(text, cls = '') { status.textContent = text; status.className = `status ${cls}`; }
 
@@ -200,8 +266,9 @@ if (typeof document !== 'undefined') {
     blobUrl = null;
     box.innerHTML = ''; box.className = 'embed-box';
     meta.hidden = true; meta.innerHTML = '';
-    quality.hidden = true;
-    downloadBtn.hidden = true; shareBtn.hidden = true;
+    downloadBtn.hidden = true; downloadBtn.classList.remove('ready');
+    shareBtn.hidden = true;
+    infoBtn.hidden = true; infoBtn.setAttribute('aria-expanded', 'false');
     honest.hidden = true; honest.innerHTML = '';
     openOriginal.hidden = true;
     progress.hidden = true; progressBar.style.width = '0';
@@ -209,19 +276,36 @@ if (typeof document !== 'undefined') {
     result.hidden = true;
   }
 
+  function highlightPlatform(platform) {
+    document.querySelectorAll('.platform').forEach((b) => {
+      b.classList.toggle('active', b.dataset.platform === platform);
+    });
+  }
+
+  function setResultHead(c) {
+    badge.textContent = c.platform;
+    const src = document.querySelector(`.platform[data-platform="${c.platform}"] svg`);
+    $('result-icon').innerHTML = src ? src.outerHTML : '';
+    const icon = $('result-icon').querySelector('svg');
+    if (icon) { icon.setAttribute('width', '26'); icon.setAttribute('height', '26'); }
+    highlightPlatform(c.platform);
+  }
+
   function showDetect() {
     $('clear').hidden = !input.value;
     const v = input.value.trim();
-    if (!v) { detect.textContent = ''; detect.className = 'detect'; return; }
+    if (!v) { detect.textContent = ''; detect.className = 'detect'; highlightPlatform(null); return null; }
     try {
-      const c = classify(v);
-      detect.textContent = c.kind === 'video'
-        ? '✓ Direct video file recognized — it can download from here'
-        : `✓ ${c.platform} link recognized`;
+      const c = classify(extractFirstUrl(v) || v);
+      detect.textContent = c.kind === 'video' ? '✓ MP4 / WebM' : `✓ ${c.platform}`;
       detect.className = 'detect';
+      highlightPlatform(c.platform);
+      return c;
     } catch {
-      detect.textContent = 'This link is not recognized yet — paste the complete link';
+      detect.textContent = '✕ Link not recognized';
       detect.className = 'detect bad';
+      highlightPlatform(null);
+      return null;
     }
   }
 
@@ -233,9 +317,10 @@ if (typeof document !== 'undefined') {
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch { /* private mode */ }
     renderRecent();
   }
+  let recentOpen = false;
   function renderRecent() {
     const list = loadRecent();
-    $('recent').hidden = list.length === 0;
+    $('recent').hidden = !(recentOpen && list.length);
     $('recent-list').innerHTML = '';
     for (const e of list) {
       const li = document.createElement('li');
@@ -244,15 +329,14 @@ if (typeof document !== 'undefined') {
       const plat = document.createElement('span'); plat.className = 'plat'; plat.textContent = e.platform;
       const url = document.createElement('span'); url.className = 'url'; url.textContent = e.url;
       b.append(plat, url);
-      b.addEventListener('click', () => { input.value = e.url; showDetect(); $('form').requestSubmit(); });
+      b.addEventListener('click', () => loadLink(e.url));
       li.append(b);
       $('recent-list').append(li);
     }
   }
 
   function showEmbed(c) {
-    badge.textContent = c.platform;
-    title.textContent = 'Watch the video here';
+    setResultHead(c);
     box.className = `embed-box ${c.embedClass}`;
     const iframe = document.createElement('iframe');
     iframe.src = c.embedUrl;
@@ -271,34 +355,40 @@ if (typeof document !== 'undefined') {
       }
     }, 12000);
     honest.innerHTML = '';
-    const b = document.createElement('b'); b.textContent = 'The truth about downloading';
+    const b = document.createElement('b'); b.textContent = 'About downloading';
     honest.append(b, document.createTextNode(PLATFORM_NOTES[c.platform] || ''));
-    honest.hidden = false;
+    honest.hidden = true;
+    infoBtn.hidden = false;
     openOriginal.href = c.url;
     openOriginal.hidden = false;
     result.hidden = false;
   }
 
   function showShortlink(c) {
-    badge.textContent = c.platform;
-    title.textContent = 'Short link';
+    setResultHead(c);
     box.className = 'embed-box';
     box.innerHTML = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'shortlink';
+    wrap.innerHTML = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#e60023" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7.1 0l2.4-2.4a5 5 0 0 0-7.1-7.1L11 5.9"/><path d="M14 10a5 5 0 0 0-7.1 0L4.5 12.4a5 5 0 0 0 7.1 7.1L13 18.1"/></svg>';
+    const line = document.createElement('span');
+    line.textContent = 'Short link — paste the full Pin link';
+    wrap.append(line);
+    box.append(wrap);
     honest.innerHTML = '';
-    const b = document.createElement('b'); b.textContent = 'This short link cannot preview here';
+    const b = document.createElement('b'); b.textContent = 'About this link';
     honest.append(b, document.createTextNode(
       'A pin.it short link hides the Pin ID, so the preview cannot open here. ' +
       'Open the Pin on Pinterest, copy the full pinterest.com/pin/… link, and paste it here — the preview will play in this app.'));
-    honest.hidden = false;
+    honest.hidden = true;
+    infoBtn.hidden = false;
     openOriginal.href = c.url;
-    openOriginal.textContent = 'Open Pin on Pinterest ↗';
     openOriginal.hidden = false;
     result.hidden = false;
   }
 
   function showDirect(c) {
-    badge.textContent = 'Direct file';
-    title.textContent = 'Video found';
+    setResultHead(c);
     box.className = 'embed-box';
     const video = document.createElement('video');
     video.controls = true;
@@ -306,20 +396,24 @@ if (typeof document !== 'undefined') {
     video.preload = 'metadata';
     video.src = c.url;
     box.append(video);
-    quality.hidden = false;
-    $('quality-name').textContent = 'Original quality';
-    $('quality-detail').textContent = 'saved exactly as the original file';
     downloadBtn.hidden = false;
-    $('download-label').textContent = 'Download — saves to your phone';
+    downloadBtn.classList.add('ready');
+    $('download-label').textContent = 'Download';
+    const qualityChip = document.createElement('li');
+    qualityChip.className = 'quality-chip';
+    qualityChip.textContent = 'Original';
+    const sizeChip = document.createElement('li');
+    sizeChip.hidden = true;
+    meta.append(qualityChip, sizeChip);
+    meta.hidden = false;
     video.addEventListener('loadedmetadata', () => {
+      qualityChip.textContent = qualityLabel(video.videoWidth, video.videoHeight)
+        .replace(/^Original · /, '').replace(/ \(\d+×\d+\)$/, '');
       const items = [];
       if (video.videoWidth) items.push(`${video.videoWidth}×${video.videoHeight}`);
-      if (video.duration) items.push(`⏱ ${formatDuration(video.duration)}`);
-      items.push(c.ext.toUpperCase());
-      meta.innerHTML = '';
+      if (video.duration) items.push(formatDuration(video.duration));
       for (const t of items) { const li = document.createElement('li'); li.textContent = t; meta.append(li); }
-      meta.hidden = items.length === 0;
-      $('quality-name').textContent = qualityLabel(video.videoWidth, video.videoHeight);
+      meta.hidden = false;
     });
     video.addEventListener('error', () => {
       setStatus('The preview is not playing — the file format or server may be blocking it. Try downloading instead.', 'err');
@@ -328,7 +422,7 @@ if (typeof document !== 'undefined') {
     fetch(c.url, { method: 'HEAD', credentials: 'omit', referrerPolicy: 'no-referrer' })
       .then((r) => {
         const len = Number(r.headers.get('content-length') || 0);
-        if (len) $('quality-detail').textContent = `about ${formatBytes(len)}`;
+        if (len) { sizeChip.textContent = formatBytes(len); sizeChip.hidden = false; }
       })
       .catch(() => { /* size unknown until download */ });
     result.hidden = false;
@@ -373,7 +467,7 @@ if (typeof document !== 'undefined') {
       document.body.append(a);
       a.click();
       a.remove();
-      setStatus(`Done ✓ Saved a ${formatBytes(b.size)} file. Check Downloads or Gallery. On iPhone, look in the Files app, or use Share below to Save Video.`, 'ok');
+      setStatus(`Done ✓ ${formatBytes(b.size)} saved`, 'ok');
       const file = new File([b], current.name || `pd-video.${current.ext}`, { type: b.type });
       shareBtn.hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
     } catch (err) {
@@ -381,6 +475,11 @@ if (typeof document !== 'undefined') {
     } finally {
       downloadBtn.disabled = false;
     }
+  });
+
+  infoBtn.addEventListener('click', () => {
+    honest.hidden = !honest.hidden;
+    infoBtn.setAttribute('aria-expanded', String(!honest.hidden));
   });
 
   shareBtn.addEventListener('click', async () => {
@@ -392,52 +491,284 @@ if (typeof document !== 'undefined') {
     } catch { /* user cancelled */ }
   });
 
-  $('form').addEventListener('submit', (e) => {
-    e.preventDefault();
+  function loadLink(raw) {
+    const value = extractFirstUrl(raw) || String(raw || '').trim();
+    input.value = value;
+    showDetect();
     resetResult();
     let c;
     try {
-      c = classify(input.value);
+      c = classify(value);
     } catch (err) {
       detect.textContent = err.message;
       detect.className = 'detect bad';
       input.focus();
-      return;
+      return false;
     }
     current = c;
-    saveRecent({ platform: c.platform, url: input.value.trim() });
+    saveRecent({ platform: c.platform, url: value });
     if (c.kind === 'embed') showEmbed(c);
     else if (c.kind === 'shortlink') showShortlink(c);
     else showDirect(c);
     result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return true;
+  }
+
+  $('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadLink(input.value);
   });
 
-  input.addEventListener('input', showDetect);
-  $('clear').addEventListener('click', () => { input.value = ''; resetResult(); showDetect(); input.focus(); });
+  /* ---------------- Batch links ---------------- */
+  const batchCard = $('batch-card'), batchText = $('batch-text'), batchList = $('batch-list');
+  const batchMessage = $('batch-message'), batchSummary = $('batch-summary');
+  const downloadAllBtn = $('download-all'), cancelQueueBtn = $('cancel-queue');
+
+  $('batch-toggle').addEventListener('click', () => {
+    batchCard.hidden = !batchCard.hidden;
+    $('batch-toggle').setAttribute('aria-expanded', String(!batchCard.hidden));
+    if (!batchCard.hidden) batchText.focus();
+  });
+
+  function batchRowStatus(item) {
+    if (!item.ok) return item.error;
+    if (item.kind === 'video') return 'Ready to download';
+    if (item.kind === 'shortlink') return 'Full Pin link needed';
+    return 'Preview only';
+  }
+
+  function batchStateIcon(item) {
+    if (!item.ok) return ['✕', 'invalid'];
+    switch (item.queueState) {
+      case 'done': return ['✓', 'done'];
+      case 'failed': return ['!', 'failed'];
+      case 'cancelled': return ['✕', 'invalid'];
+      case 'downloading': return ['↓', ''];
+      case 'waiting': return ['…', ''];
+      default: return item.kind === 'video' ? ['↓', ''] : ['▶', 'preview'];
+    }
+  }
+
+  function renderBatch() {
+    batchList.innerHTML = '';
+    batchItems.forEach((item, index) => {
+      const li = document.createElement('li');
+      li.className = 'batch-row';
+      li.dataset.index = String(index);
+      const top = document.createElement('div');
+      top.className = 'batch-top';
+      const [glyph, glyphClass] = batchStateIcon(item);
+      const chip = document.createElement('span');
+      chip.className = `state-ic ${glyphClass}`;
+      chip.textContent = glyph;
+      chip.setAttribute('aria-hidden', 'true');
+      const url = document.createElement('span');
+      url.className = 'url';
+      url.textContent = item.input;
+      url.title = item.ok ? item.platform : 'Invalid link';
+      top.append(chip, url);
+      const rowStatus = document.createElement('p');
+      rowStatus.className = 'batch-status';
+      rowStatus.textContent = item.queueDetail || batchRowStatus(item);
+      const bar = document.createElement('div');
+      bar.className = 'progress batch-progress';
+      bar.hidden = item.queueState !== 'downloading';
+      const fill = document.createElement('i');
+      fill.style.width = `${item.queuePercent || 0}%`;
+      bar.append(fill);
+      li.append(top, rowStatus, bar);
+      if (item.ok) {
+        const preview = document.createElement('button');
+        preview.type = 'button';
+        preview.className = 'batch-preview';
+        preview.setAttribute('aria-label', `Preview ${item.platform} link`);
+        preview.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+        preview.addEventListener('click', () => {
+          loadLink(item.input);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+        li.append(preview);
+      }
+      batchList.append(li);
+    });
+    const direct = batchItems.filter((i) => i.ok && i.kind === 'video').length;
+    downloadAllBtn.hidden = direct === 0;
+    downloadAllBtn.disabled = batchRunning;
+    $('download-all-label').textContent = direct
+      ? `Download all (${direct})` : 'Download all';
+    cancelQueueBtn.hidden = !batchRunning;
+    if (batchQueue) {
+      const s = batchQueue.summary();
+      batchSummary.textContent = s.total
+        ? `✓ ${s.done} · ✕ ${s.failed + s.cancelled} · … ${s.remaining} / ${s.total}`
+        : '';
+    } else {
+      batchSummary.textContent = batchItems.length
+        ? `✓ ${batchItems.length} checked · ↓ ${direct}`
+        : '';
+    }
+  }
+
+  $('check-batch').addEventListener('click', () => {
+    if (batchRunning) return;
+    const parsed = parseBatch(batchText.value);
+    batchItems = parsed.items;
+    batchQueue = null;
+    if (!parsed.total) {
+      batchMessage.textContent = 'Paste at least one link, one per line.';
+    } else if (parsed.truncated) {
+      batchMessage.textContent = `Only the first ${parsed.limit} links were checked. ${parsed.truncated} extra link${parsed.truncated === 1 ? ' was' : 's were'} left out — the batch limit is ${parsed.limit}.`;
+    } else {
+      batchMessage.textContent = '';
+    }
+    renderBatch();
+  });
+
+  cancelQueueBtn.addEventListener('click', () => {
+    batchQueue?.cancel();
+    batchController?.abort();
+    for (const item of batchItems) {
+      if (item.queueState === 'waiting') {
+        item.queueState = 'cancelled';
+        item.queueDetail = 'Cancelled';
+      }
+    }
+    renderBatch();
+  });
+
+  downloadAllBtn.addEventListener('click', async () => {
+    if (batchRunning) return;
+    batchQueue = createDownloadQueue(batchItems);
+    if (!batchQueue.entries.length) return;
+    batchRunning = true;
+    for (const item of batchItems) {
+      if (item.ok && item.kind === 'video') {
+        item.queueState = 'waiting';
+        item.queueDetail = 'Waiting';
+        item.queuePercent = 0;
+      }
+    }
+    renderBatch();
+    for (const entry of batchQueue.entries) {
+      const item = entry.item;
+      if (batchQueue.cancelled) {
+        entry.state = 'cancelled'; entry.detail = 'Cancelled';
+        item.queueState = 'cancelled'; item.queueDetail = 'Cancelled';
+        renderBatch();
+        continue;
+      }
+      entry.state = 'downloading'; entry.detail = 'Downloading…';
+      item.queueState = 'downloading'; item.queueDetail = 'Downloading…'; item.queuePercent = 0;
+      renderBatch();
+      batchController = new AbortController();
+      const timer = setTimeout(() => batchController?.abort(), 180000);
+      try {
+        const b = await fetchVideoFile(item.classified, {
+          signal: batchController.signal,
+          onProgress: (done, total) => {
+            item.queuePercent = total ? Math.round((done / total) * 100) : 40;
+            item.queueDetail = total
+              ? `Downloading… ${formatBytes(done)} / ${formatBytes(total)}`
+              : `Downloading… ${formatBytes(done)}`;
+            entry.detail = item.queueDetail;
+            renderBatch();
+          },
+        });
+        const objectUrl = URL.createObjectURL(b);
+        const a = document.createElement('a');
+        a.href = objectUrl;
+        a.download = item.classified.name || `pd-video.${item.classified.ext}`;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
+        entry.state = 'done'; entry.detail = `Done ✓ Saved ${formatBytes(b.size)}`;
+        item.queueState = 'done'; item.queueDetail = entry.detail; item.queuePercent = 100;
+      } catch (err) {
+        const wasCancelled = batchQueue.cancelled;
+        entry.state = wasCancelled ? 'cancelled' : 'failed';
+        entry.detail = wasCancelled ? 'Cancelled' : `Failed — ${err.message}`;
+        item.queueState = entry.state; item.queueDetail = entry.detail;
+      } finally {
+        clearTimeout(timer);
+        batchController = null;
+        renderBatch();
+      }
+      // Give the browser a moment to start each save before the next file.
+      await new Promise((r) => setTimeout(r, 450));
+    }
+    batchRunning = false;
+    renderBatch();
+  });
+
+  // Auto-preview: a valid pasted/typed link loads by itself, no button tap.
+  let autoTimer = null, lastAutoValue = '';
+  function maybeAutoLoad() {
+    const c = showDetect();
+    if (!c) return;
+    const value = extractFirstUrl(input.value) || input.value.trim();
+    if (value === lastAutoValue) return;
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(() => { lastAutoValue = value; loadLink(value); }, 450);
+  }
+  input.addEventListener('input', maybeAutoLoad);
+  input.addEventListener('paste', () => setTimeout(maybeAutoLoad, 0));
+  $('clear').addEventListener('click', () => {
+    input.value = ''; lastAutoValue = ''; clearTimeout(autoTimer);
+    resetResult(); showDetect(); input.focus();
+  });
   $('paste').addEventListener('click', async () => {
     try {
-      input.value = await navigator.clipboard.readText();
-      showDetect();
-      if (input.value.trim()) $('form').requestSubmit();
+      const text = await navigator.clipboard.readText();
+      if (text.trim()) { lastAutoValue = ''; loadLink(text); }
+      else input.focus();
     } catch {
       input.focus();
-      detect.textContent = 'Touch and hold inside the box, then choose Paste.';
+      detect.textContent = 'Touch and hold the box, then tap Paste';
       detect.className = 'detect bad';
     }
+  });
+  document.querySelectorAll('.platform').forEach((b) => {
+    b.addEventListener('click', () => {
+      highlightPlatform(b.dataset.platform);
+      detect.textContent = `${b.dataset.platform} — paste link`;
+      detect.className = 'detect';
+      input.focus();
+    });
+  });
+  $('recent-toggle').addEventListener('click', () => {
+    recentOpen = !recentOpen;
+    $('recent-toggle').setAttribute('aria-expanded', String(recentOpen));
+    renderRecent();
+    if (recentOpen && $('recent').hidden) {
+      detect.textContent = 'No recent links yet';
+      detect.className = 'detect';
+    }
+  });
+  $('how-toggle').addEventListener('click', () => {
+    const how = $('how');
+    how.hidden = !how.hidden;
+    $('how-toggle').setAttribute('aria-expanded', String(!how.hidden));
   });
   $('clear-history').addEventListener('click', () => {
     try { localStorage.removeItem(RECENT_KEY); } catch { /* ignore */ }
     renderRecent();
   });
 
-  // Deep link: #link=<encoded url> fills and previews (also used for share targets).
-  const hashLink = new URLSearchParams(location.hash.slice(1)).get('link');
-  if (hashLink) {
-    input.value = hashLink;
-    showDetect();
-    $('form').requestSubmit();
-  }
   renderRecent();
+
+  // Share target (Android/Chrome): ?title=&text=&url= from the system share sheet.
+  // Deep link: #link=<encoded url> fills and previews.
+  const sharedLink = sharedLinkFromParams(new URLSearchParams(location.search));
+  const hashLink = new URLSearchParams(location.hash.slice(1)).get('link');
+  const incomingLink = sharedLink || hashLink;
+  if (incomingLink) {
+    if (sharedLink) {
+      // Clean the share parameters so a refresh does not re-open the same link.
+      history.replaceState(null, '', location.pathname + location.hash);
+    }
+    loadLink(incomingLink);
+  }
 
   // PWA install
   let installPrompt = null;

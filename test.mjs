@@ -1,6 +1,9 @@
 // Run: node test.mjs
 import assert from 'node:assert/strict';
-import { classify, formatBytes, formatDuration, qualityLabel } from './app.mjs';
+import {
+  classify, formatBytes, formatDuration, qualityLabel,
+  extractFirstUrl, sharedLinkFromParams, parseBatch, createDownloadQueue, BATCH_LIMIT,
+} from './app.mjs';
 
 let passed = 0;
 function ok(name, fn) { fn(); passed++; console.log(`ok - ${name}`); }
@@ -88,7 +91,95 @@ ok('formatDuration', () => {
 ok('qualityLabel', () => {
   assert.equal(qualityLabel(1920, 1080), 'Original · 1080p Full HD (1920×1080)');
   assert.equal(qualityLabel(720, 1280), 'Original · 720p HD (720×1280)');
+  assert.equal(qualityLabel(960, 540), 'Original · 540p (960×540)');
+  assert.equal(qualityLabel(854, 480), 'Original · 480p (854×480)');
+  assert.equal(qualityLabel(2560, 1440), 'Original · 1440p (2560×1440)');
   assert.equal(qualityLabel(0, 0), 'Original quality');
+});
+
+// Share-target intake
+ok('extractFirstUrl from shared text', () => {
+  assert.equal(
+    extractFirstUrl('Watch this! https://www.youtube.com/watch?v=dQw4w9WgXcQ via app'),
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.equal(extractFirstUrl('(https://pin.it/AbC123x)'), 'https://pin.it/AbC123x');
+  assert.equal(extractFirstUrl('no link here'), null);
+  assert.equal(extractFirstUrl(''), null);
+});
+ok('sharedLinkFromParams prefers url, then text, then title', () => {
+  assert.equal(
+    sharedLinkFromParams(new URLSearchParams('url=https%3A%2F%2Fpin.it%2FAbC123x&text=hi')),
+    'https://pin.it/AbC123x');
+  assert.equal(
+    sharedLinkFromParams(new URLSearchParams('title=Song&text=Check+https%3A%2F%2Fyoutu.be%2FdQw4w9WgXcQ')),
+    'https://youtu.be/dQw4w9WgXcQ');
+  assert.equal(
+    sharedLinkFromParams({ title: 'see https://x.com/u/status/42', text: '', url: '' }),
+    'https://x.com/u/status/42');
+  assert.equal(sharedLinkFromParams(new URLSearchParams('text=hello')), null);
+});
+
+// Batch parsing / classification
+ok('parseBatch classifies every kind', () => {
+  const { items, truncated } = parseBatch([
+    'https://cdn.example.com/a.mp4',
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://pin.it/AbC123x',
+    'https://www.instagram.com/reel/CabcDEF123_/',
+    'https://www.facebook.com/reel/1234567890',
+    'https://x.com/u/status/42',
+    'not a link',
+    '',
+    '  https://example.com/b.webm  ',
+  ].join('\n'));
+  assert.equal(truncated, 0);
+  assert.deepEqual(items.map((i) => [i.kind, i.platform]), [
+    ['video', 'Direct file'],
+    ['embed', 'YouTube'],
+    ['shortlink', 'Pinterest'],
+    ['embed', 'Instagram'],
+    ['embed', 'Facebook'],
+    ['embed', 'X / Twitter'],
+    ['invalid', 'Invalid'],
+    ['video', 'Direct file'],
+  ]);
+  assert.ok(items[6].error.length > 0);
+});
+ok('parseBatch extracts url from a shared-text line', () => {
+  const { items } = parseBatch('Look at this https://youtu.be/dQw4w9WgXcQ please');
+  assert.equal(items[0].platform, 'YouTube');
+});
+ok('parseBatch caps at the limit', () => {
+  const text = Array.from({ length: BATCH_LIMIT + 5 }, (_, i) => `https://example.com/v${i}.mp4`).join('\n');
+  const { items, total, truncated } = parseBatch(text);
+  assert.equal(items.length, BATCH_LIMIT);
+  assert.equal(total, BATCH_LIMIT + 5);
+  assert.equal(truncated, 5);
+});
+ok('parseBatch empty input', () => {
+  assert.deepEqual(parseBatch('  \n\n').items, []);
+});
+
+// Download queue state
+ok('createDownloadQueue only queues direct files', () => {
+  const { items } = parseBatch([
+    'https://example.com/a.mp4',
+    'https://youtu.be/dQw4w9WgXcQ',
+    'junk',
+    'https://example.com/b.webm',
+  ].join('\n'));
+  const q = createDownloadQueue(items);
+  assert.equal(q.entries.length, 2);
+  assert.deepEqual(q.summary(), { total: 2, done: 0, failed: 0, cancelled: 0, remaining: 2 });
+});
+ok('queue cancel marks waiting entries', () => {
+  const { items } = parseBatch('https://example.com/a.mp4\nhttps://example.com/b.mp4\nhttps://example.com/c.mp4');
+  const q = createDownloadQueue(items);
+  q.entries[0].state = 'downloading';
+  q.cancel();
+  assert.equal(q.cancelled, true);
+  assert.deepEqual(q.entries.map((e) => e.state), ['downloading', 'cancelled', 'cancelled']);
+  assert.deepEqual(q.summary(), { total: 3, done: 0, failed: 0, cancelled: 2, remaining: 1 });
 });
 
 console.log(`\n${passed} tests passed`);

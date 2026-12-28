@@ -1,7 +1,7 @@
 # PD — Video preview & save
 
-A lightweight, no-login web app. Paste a video link and the preview plays
-**inside the app** — no redirect to another website.
+A lightweight, no-login, symbol-first web app. Paste a video link and the
+preview starts **automatically inside the app** — no button, no redirect.
 
 ## What works
 
@@ -15,6 +15,17 @@ A lightweight, no-login web app. Paste a video link and the preview plays
   resolution — there are no fake quality buttons.
 - Recent links are remembered on the device only. Installable PWA
   (home-screen icon, offline app shell).
+- **Share to PD (Android/Chrome):** with PD installed, Share → PD in
+  another app opens PD with the shared link and starts the preview.
+  iPhone/iPad Safari does not support PWA share targets, so there PD
+  cannot appear in the share sheet — copy the link, open PD, tap Paste.
+- **Batch links** (layers icon): paste up to 20 links (one per line), check them all,
+  preview any social link in the main preview area, and download all
+  direct MP4/WebM files one by one with per-file progress, status and a
+  cancel button. Social links in a batch never get fake downloads.
+- **Pinterest short links (pin.it):** these hide the Pin ID and cannot
+  preview directly; PD says so and asks for the full
+  pinterest.com/pin/… link, which previews in-app.
 
 ## What it deliberately does not do
 
