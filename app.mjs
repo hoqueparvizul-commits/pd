@@ -361,6 +361,9 @@ if (typeof document !== 'undefined') {
     infoBtn.hidden = false;
     openOriginal.href = c.url;
     openOriginal.hidden = false;
+    $('download-label').textContent = 'Download';
+    downloadBtn.hidden = false;
+    downloadBtn.classList.add('ready');
     result.hidden = false;
   }
 
@@ -384,6 +387,9 @@ if (typeof document !== 'undefined') {
     infoBtn.hidden = false;
     openOriginal.href = c.url;
     openOriginal.hidden = false;
+    $('download-label').textContent = 'Download';
+    downloadBtn.hidden = false;
+    downloadBtn.classList.add('ready');
     result.hidden = false;
   }
 
@@ -455,7 +461,14 @@ if (typeof document !== 'undefined') {
   }
 
   downloadBtn.addEventListener('click', async () => {
-    if (!current || current.kind !== 'video') return;
+    if (!current) return;
+    if (current.kind !== 'video') {
+      honest.hidden = false;
+      infoBtn.setAttribute('aria-expanded', 'true');
+      setStatus(`Opening ${current.platform} official download options…`);
+      window.open(current.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
     downloadBtn.disabled = true;
     try {
       const b = await getBlob();
